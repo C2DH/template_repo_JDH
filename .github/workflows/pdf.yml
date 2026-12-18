@@ -1,0 +1,85 @@
+name: Generate article.pdf
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  generate-pdf:
+    runs-on: ubuntu-26.04
+
+    steps:
+      - name: Checkout article Repository
+        uses: actions/checkout@v4
+
+      - name: Check if the article.md exists
+        run: test -f article.md || { echo "::error::article.md not found"; exit 1; }
+
+      - name: Install Node
+        uses: actions/setup-node@v7
+        with:
+          node-version: 24
+
+      - name: Install jdh-cli
+        run: npm install -g jdh-cli@1.0.2
+
+      - name: Install MyST
+        run: npm install -g mystmd@1.10.x
+
+      - name: Install Typst
+        uses: typst-community/setup-typst@v5
+        with:
+          typst-version: 0.15.x
+
+      - name: Checkout jdh-typst-template repository
+        uses: actions/checkout@v4
+        with:
+          repository: C2DH/jdh-typst-template
+          path: jdh-typst-template
+          ref: v0.1.0
+
+      - name: Create _improved directory
+        run: jdh-cli article.md
+
+      - name: Create article.pdf inside _improved
+        run: jdh-cli build --template "$GITHUB_WORKSPACE/jdh-typst-template"
+
+      - name: Save the _improved directory
+        uses: actions/upload-artifact@v7
+        with:
+          name: improved-pdf
+          path: _improved
+          if-no-files-found: error
+          retention-days: 7
+
+  create-pull-request:
+    runs-on: ubuntu-26.04
+    needs: generate-pdf
+    permissions:
+      contents: write
+      pull-requests: write
+
+    steps:
+      - name: Checkout Article Repository
+        uses: actions/checkout@v4
+
+      - name: Download the _improved directory
+        uses: actions/download-artifact@v8
+        with:
+          name: improved-pdf
+          path: _improved
+
+      - name: Create pull request
+        uses: peter-evans/create-pull-request@v8
+        with:
+          commit-message: "article.pdf generated in _improved directory"
+          title: "Article.pdf generated"
+          branch: pdf
+
+      - name: Check outputs
+        if: ${{ steps.cpr.outputs.pull-request-number }}
+        run: |
+          echo "Pull Request Number - ${{ steps.cpr.outputs.pull-request-number }}"
+          echo "Pull Request URL - ${{ steps.cpr.outputs.pull-request-url }}"
